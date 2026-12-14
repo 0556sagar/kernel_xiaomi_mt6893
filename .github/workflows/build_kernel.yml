@@ -30,30 +30,33 @@ jobs:
 
       - name: Apply SuSFS Non-GKI 4.14 Patches
         run: |
-          git clone --depth=1 https://github.com susfs_repo
+          git clone --depth=1 https://gitlab.com -b kernel-4.14 susfs_repo
           cp -r susfs_repo/kernel_patches/fs/* fs/
           cp -r susfs_repo/kernel_patches/include/* include/
           patch -p1 < susfs_repo/kernel_patches/50_add_susfs_in_kernel-4.14.patch || true
 
-      - name: Clean Kernel Name (Fix Native Root Warning) & Enable SuSFS Config
+      - name: Clean Kernel Name & Enable SuSFS Config
         run: |
-          sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> arch/arm64/configs/ares_defconfig
-          echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> arch/arm64/configs/ares_defconfig
+          DEFCONFIG=$(find arch/arm64/configs -name "*ares*" | head -n 1)
+          echo "Using defconfig: $DEFCONFIG"
+          sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' "$DEFCONFIG"
+          echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> "$DEFCONFIG"
 
       - name: Compile Kernel
         run: |
           export PATH="$PWD/clang/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
-          make O=out ares_defconfig
+          DEFCONFIG_NAME=$(basename $(find arch/arm64/configs -name "*ares*" | head -n 1))
+          make O=out "$DEFCONFIG_NAME"
           make -j$(nproc) O=out \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
@@ -63,11 +66,12 @@ jobs:
 
       - name: Package AnyKernel3 Zip
         run: |
-          git clone --depth=1 https://github.com
+          git clone --depth=1 https://github.com AnyKernel3
           cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
           cd AnyKernel3
           sed -i 's/device.name1=.*/device.name1=ares/' anykernel.sh
           sed -i 's/device.name2=.*/device.name2=aresin/' anykernel.sh
+          sed -i 's|BLOCK=.*|BLOCK=/dev/block/by-name/boot;|' anykernel.sh
           zip -r9 ../POCO-F3-GT-KSUNext-SuSFS.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel Artifact
