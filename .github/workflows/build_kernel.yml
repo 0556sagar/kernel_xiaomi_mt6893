@@ -1,0 +1,77 @@
+name: Build POCO F3 GT (aresin) KSU-Next + SuSFS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip unzip wget
+
+      - name: Setup Clang Toolchain
+        run: |
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          rm clang.tar.gz
+
+      - name: Integrate KernelSU Next
+        run: |
+          curl -LSs "https://githubusercontent.com" | bash -s next
+
+      - name: Apply SuSFS Non-GKI 4.14 Patches
+        run: |
+          git clone --depth=1 https://github.com susfs_repo
+          cp -r susfs_repo/kernel_patches/fs/* fs/
+          cp -r susfs_repo/kernel_patches/include/* include/
+          patch -p1 < susfs_repo/kernel_patches/50_add_susfs_in_kernel-4.14.patch || true
+
+      - name: Clean Kernel Name (Fix Native Root Warning) & Enable SuSFS Config
+        run: |
+          sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf+"/' arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> arch/arm64/configs/ares_defconfig
+          echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> arch/arm64/configs/ares_defconfig
+
+      - name: Compile Kernel
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          make O=out ares_defconfig
+          make -j$(nproc) O=out \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LLVM=1 LLVM_IAS=1
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          git clone --depth=1 https://github.com
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          cd AnyKernel3
+          sed -i 's/device.name1=.*/device.name1=ares/' anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=aresin/' anykernel.sh
+          zip -r9 ../POCO-F3-GT-KSUNext-SuSFS.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: POCO-F3-GT-Custom-Kernel
+          path: POCO-F3-GT-KSUNext-SuSFS.zip
